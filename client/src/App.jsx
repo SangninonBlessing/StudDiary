@@ -1,4 +1,26 @@
-import { useState } from 'react'
+import { useEffect } from "react";
+import axios from "axios";
+
+function App() {
+
+  useEffect(() => {
+    axios.get("http://localhost:5000/api/test")
+      .then(res => console.log(res.data))
+      .catch(err => console.log(err));
+  }, []);
+
+  return (
+    <div style={{ textAlign: "center", marginTop: "50px" }}>
+      <h1>StudDiary</h1>
+      <p>Connecter le frontend au backend...</p>
+    </div>
+  );
+}
+
+export default App;
+
+
+/*import { useState } from 'react'
 import reactLogo from './assets/react.svg'
 import viteLogo from './assets/vite.svg'
 import heroImg from './assets/hero.png'
@@ -119,4 +141,5 @@ function App() {
   )
 }
 
-export default App
+export default App*/
+
