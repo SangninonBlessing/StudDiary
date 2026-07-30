@@ -48,10 +48,13 @@ const QuizCreate = () => {
         if (sujetId) {
             loadSubject();
         }
+
         if (quizId) {
             loadQuizForEdit();
         } else if (duplicateId) {
             loadQuizForDuplicate();
+        } else {
+            setLoading(false);
         }
     }, [sujetId, quizId, duplicateId]);
 
@@ -248,7 +251,9 @@ const QuizCreate = () => {
 
     // Modifier une question existante
     const editQuestion = (index) => {
-        setCurrentQuestion(questions[index]);
+        setCurrentQuestion({
+            ...questions[index]
+        });
         setEditingIndex(index);
         setShowQuestionForm(true);
     };
@@ -298,193 +303,136 @@ const QuizCreate = () => {
         });
     };
 
-    // Créer ou modifier le quiz
+    // ==========================================================
+    // Créer / Modifier / Dupliquer un quiz
+    // ==========================================================
     const handleSubmit = async (e) => {
         e.preventDefault();
-        
+
         if (!quizData.titre.trim()) {
-            setError('Le titre du quiz est requis');
-            const formattedQuestions = prepareQuestionsForSave();
+            setError("Le titre du quiz est requis");
             return;
         }
 
         if (questions.length === 0) {
-            setError('Ajoutez au moins une question');
+            setError("Ajoutez au moins une question");
             return;
         }
 
         setSaving(true);
-        setError('');
+        setError("");
 
         try {
-            let currentQuizId;
 
-            // CAS 1 : MODIFICATION D'UN QUIZ EXISTANT
+            const formattedQuestions = prepareQuestionsForSave();
+
+            // ==================================================
+            // MODIFICATION
+            // ==================================================
             if (isEditing) {
 
-                const quizResponse =
-                    await quizService.update(quizId,{
-                        titre: quizData.titre,
-                        description: quizData.description || null
-                    });
+                const quizResponse = await quizService.update(quizId, {
+                    titre: quizData.titre,
+                    description: quizData.description || null
+                });
 
-                if(!quizResponse.success){
+                if (!quizResponse.success) {
                     setError(quizResponse.message);
-                    setSaving(false);
                     return;
                 }
-                currentQuizId = parseInt(quizId);
-
-                // Mise à jour des questions
-                const preparedQuestions = prepareQuestionsForSave();
 
                 const questionsResponse =
                     await quizService.updateQuestions(
-                        currentQuizId,
-                        preparedQuestions
-                        );
-                if(!questionsResponse.success){
+                        parseInt(quizId),
+                        formattedQuestions
+                    );
+
+                if (!questionsResponse.success) {
                     setError(
-                        questionsResponse.message || "Erreur lors de la mise à jour des questions"
+                        questionsResponse.message ||
+                        "Erreur lors de la mise à jour des questions"
                     );
                     return;
                 }
+
+                navigate(`/subjects/${sujetId}/quiz`);
+                return;
             }
 
-            // CAS 2 : DUPLICATION
+            // ==================================================
+            // CREATION OU DUPLICATION
+            // ==================================================
 
-            else if (isDuplicating) {
-                const quizResponse =
-                    await quizService.create({
-                        sujet_id: parseInt(sujetId),
-                        titre: quizData.titre,
-                        description: quizData.description || null
-                    });
+            const quizResponse = await quizService.create({
+                sujet_id: parseInt(sujetId),
+                titre: quizData.titre,
+                description: quizData.description || null
+            });
 
-                if (!quizResponse.success) {
-                    setError(quizResponse.message);
-                    return;
-                }
-                currentQuizId = quizResponse.data.id;
+            if (!quizResponse.success) {
+                setError(quizResponse.message);
+                return;
+            }
 
-                // Création des nouvelles questions
-                for (const question of formattedQuestions) {
-                    const qResponse =
-                        await quizService.addQuestion(
-                            currentQuizId,
-                            {
-                                type: question.type,
-                                contenu: question.contenu,
-                                points: question.points
-                            }
-                        );
+            const currentQuizId = quizResponse.data.id;
 
-                    if (!qResponse.success)
-                        continue;
-                        const questionId =
-                        qResponse.data.id;
+            for (const question of formattedQuestions) {
 
-                    if (
-                        question.type === "QCM" ||
-                        question.type === "VraiFaux"
-                    ){
-
-                        for(
-                            const option of question.options || []
-                        ){
-                            if(!option.contenu.trim()){
-                                continue;
-                            }
-                            await quizService.addOption(
-                                questionId,
-                                {
-                                    contenu: option.contenu,
-                                    est_correcte: option.est_correcte
-                                }
-                            );
-                        }
+                const qResponse = await quizService.addQuestion(
+                    currentQuizId,
+                    {
+                        type: question.type,
+                        contenu: question.contenu,
+                        points: question.points
                     }
-                }
-            }
+                );
 
-            // CAS 3 : NOUVEAU QUIZ
-
-            else {
-
-                const quizResponse =
-                    await quizService.create({
-                        sujet_id: parseInt(sujetId),
-                        titre: quizData.titre,
-                        description: quizData.description || null
-                    });
-
-                if (!quizResponse.success) {
-                    setError(quizResponse.message);
-                    return;
+                if (!qResponse.success) {
+                    console.error("Erreur création question");
+                    continue;
                 }
 
-                currentQuizId =
-                    quizResponse.data.id;
+                const questionId = qResponse.data.id;
 
-                for (const question of formattedQuestions) {
+                // Pas d'options pour une question texte
+                if (
+                    question.type !== "QCM" &&
+                    question.type !== "VraiFaux"
+                ) {
+                    continue;
+                }
 
-                    const qResponse =
-                        await quizService.addQuestion(
-                            currentQuizId,
-                            {
-                                type: question.type,
-                                contenu: question.contenu,
-                                points: question.points
-                            }
-                        );
+                for (const option of question.options || []) {
 
-                    if (!qResponse.success)
+                    if (!option.contenu.trim()) {
                         continue;
-
-                    const questionId =
-                        qResponse.data.id;
-
-                    if (
-                        question.type === "QCM" ||
-                        question.type === "VraiFaux"
-                    ) {
-
-                        for(
-                            const option of question.options || []
-                        ){
-                            if(!option.contenu.trim()){
-                                continue;
-                            }
-
-                            await quizService.addOption(
-                                questionId,
-                                {
-                                    contenu: option.contenu,
-                                    est_correcte: option.est_correcte
-                                }
-                            );
-                        }
                     }
+
+                    await quizService.addOption(
+                        questionId,
+                        {
+                            contenu: option.contenu,
+                            est_correcte: option.est_correcte
+                        }
+                    );
                 }
             }
 
-            navigate(
-                `/subjects/${sujetId}/quiz`
-            );
+            navigate(`/subjects/${sujetId}/quiz`);
 
-        } catch(err) {
-            console.error(
-                "Erreur sauvegarde quiz:",
-                err
-            );
+        } catch (err) {
+
+            console.error("Erreur sauvegarde quiz :", err);
 
             setError(
                 err.response?.data?.message ||
-                "Erreur lors de la sauvegarde"
+                "Erreur lors de la sauvegarde du quiz"
             );
 
         } finally {
+
             setSaving(false);
+
         }
     };
 
