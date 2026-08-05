@@ -39,8 +39,7 @@ const {
     getSujetById,
     updateSujet,
     deleteSujet,
-    searchSujets,
-    getJournal
+    searchSujets
 } = sujetController;
 
 // 3. IMPORTS COURS 
@@ -62,7 +61,7 @@ const { sujetOwnership, coursExists } = require("../middlewares/coursMiddleware"
 const upload = require("../middlewares/uploadMiddleware");
 
 // Import Journal
-//const { getJournal } = require("../controllers/sujetController");
+const { getJournal } = require("../controllers/sujetController");
 
 
 const objectifController = require("../controllers/objectifController");
@@ -84,7 +83,8 @@ const {
     updateQuiz,
     updateQuizQuestions,
     deleteQuestion,
-    deleteQuiz
+    deleteQuiz,
+    searchQuiz 
 } = quizController;
 
 
@@ -172,6 +172,7 @@ router.post('/cours/upload', upload.single('fichier'), sujetOwnership, uploadCou
 // ========== ROUTES QUIZ ==========
 router.get('/quiz', getQuiz);
 router.post('/quiz', createQuiz);
+router.get('/quiz/search', searchQuiz);
 router.get('/quiz/sujet/:sujet_id', getQuizBySujet);
 router.delete('/quiz/question/:id', deleteQuestion);
 router.get('/quiz/:id', getQuizById);

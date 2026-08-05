@@ -63,7 +63,7 @@ exports.getQuiz = async (req, res) => {
         const quiz = await quizService.getAllByUser(utilisateur_id);
         res.json({ success: true, quiz });
     } catch (error) {
-        console.error("❌ Erreur getQuiz:", error);
+        console.error("Erreur getQuiz:", error);
         res.status(500).json({
             success: false,
             message: "Erreur lors de la récupération des quiz"
@@ -76,25 +76,77 @@ exports.getQuiz = async (req, res) => {
 // ============================================================
 exports.getQuizBySujet = async (req, res) => {
     try {
-        const { sujet_id } = req.params;
-        console.log("🔍 getQuizBySujet - sujet_id:", sujet_id);
+        // Récupérer le sujet_id depuis les paramètres de la route
+        const sujet_id = req.params.sujet_id || req.params.id;
+        const { page = 1, limit = 10 } = req.query;
         
-        if (!sujet_id || isNaN(parseInt(sujet_id))) {
+        // Vérifier que sujet_id existe
+        if (!sujet_id) {
             return res.status(400).json({
                 success: false,
-                message: "ID du sujet invalide"
+                message: "L'ID du sujet est requis"
             });
         }
-        
-        const quiz = await quizService.getBySujet(parseInt(sujet_id));
-        console.log("🔍 Quiz trouvés:", quiz);
-        
-        res.json({ success: true, quiz });
+
+        // Appel au service
+        const result = await quizService.getBySujet(sujet_id, page, limit);
+
+        res.json({
+            success: true,
+            quiz: result.quiz,
+            total: result.total,
+            page: result.page,
+            totalPages: result.totalPages
+        });
+
     } catch (error) {
-        console.error("❌ Erreur getQuizBySujet:", error);
+        console.error("Erreur getQuizBySujet:", error);
         res.status(500).json({
             success: false,
-            message: "Erreur lors de la récupération des quiz"
+            message: error.message || "Erreur lors du chargement des quiz"
+        });
+    }
+};
+
+
+// ============================================================
+// RECHERCHE DE QUIZ
+// ============================================================
+exports.searchQuiz = async (req, res) => {
+    try {
+        const utilisateur_id = req.user.id;
+        const { mot_cle, page = 1, limit = 10 } = req.query;
+
+        console.log(`🔍 Recherche quiz - Mot-clé: "${mot_cle}", Page: ${page}`);
+
+        const result = await quizService.search(
+            utilisateur_id,
+            mot_cle,
+            page,
+            limit
+        );
+
+        res.json({
+            success: true,
+            quiz: result.quiz,
+            total: result.total,
+            page: result.page,
+            totalPages: result.totalPages
+        });
+
+    } catch (error) {
+        console.error("❌ Erreur searchQuiz:", error);
+        
+        if (error.statusCode === 400) {
+            return res.status(400).json({
+                success: false,
+                message: error.message
+            });
+        }
+
+        res.status(500).json({
+            success: false,
+            message: "Erreur lors de la recherche des quiz"
         });
     }
 };
@@ -443,17 +495,12 @@ exports.updateQuiz = async (req, res) => {
 // ============================================================
 // SUPPRIMER UNE QUESTION
 // ============================================================
-// ============================================================
-// SUPPRIMER UNE QUESTION
-// ============================================================
 exports.deleteQuestion = async (req, res) => {
     try {
         const { id } = req.params;
         const utilisateur_id = req.user.id;
 
-        console.log("🔍 deleteQuestion - id reçu:", id);
-
-        // ✅ Vérifier que l'ID est valide
+        // Vérifier que l'ID est valide
         if (!id || isNaN(parseInt(id))) {
             return res.status(400).json({
                 success: false,
@@ -488,7 +535,7 @@ exports.deleteQuestion = async (req, res) => {
         });
 
     } catch (error) {
-        console.error("❌ Erreur deleteQuestion:", error);
+        console.error("Erreur deleteQuestion:", error);
         res.status(500).json({
             success: false,
             message: "Erreur lors de la suppression de la question"
@@ -564,3 +611,4 @@ exports.deleteQuiz = async (req, res) => {
         });
     }
 };
+

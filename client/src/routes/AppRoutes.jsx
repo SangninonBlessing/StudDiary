@@ -19,7 +19,6 @@ import SubjectCourses from '../pages/SubjectCourses';
 import SubjectQuiz from '../pages/SubjectQuiz';
 import JournalRedirect from '../pages/JournalRedirect';
 import QuizCreate from '../pages/QuizCreate';
-import QuizEdit from '../pages/QuizEdit';
 import QuizTake from '../pages/QuizTake';
 import QuizResult from '../pages/QuizResult';
 
@@ -75,10 +74,6 @@ const AppRoutes = () => {
                 <ProtectedRoute><QuizCreate /></ProtectedRoute>
             } />
 
-            <Route path="/quiz/edit/:id" element={
-                <ProtectedRoute><QuizEdit /></ProtectedRoute>
-            } />
-
             <Route path="/quiz/:id/take" element={
                 <ProtectedRoute><QuizTake /></ProtectedRoute>
             } />
@@ -99,23 +94,6 @@ const AppRoutes = () => {
             {/* Profil */}
             <Route path="/profile" element={
                 <ProtectedRoute><Profile /></ProtectedRoute>
-            } />
-
-            {/* Routes temporaires (à supprimer quand SubjectDetail sera complet) */}
-            <Route path="/notes" element={
-                <ProtectedRoute><Notes /></ProtectedRoute>
-            } />
-            <Route path="/notes/:id" element={
-                <ProtectedRoute><NoteDetail /></ProtectedRoute>
-            } />
-            <Route path="/courses" element={
-                <ProtectedRoute><Courses /></ProtectedRoute>
-            } />
-            <Route path="/courses/:id" element={
-                <ProtectedRoute><CourseDetail /></ProtectedRoute>
-            } />
-            <Route path="/quiz" element={
-                <ProtectedRoute><Quiz /></ProtectedRoute>
             } />
 
             {/* 404 - Route inconnue */}

@@ -4,6 +4,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { subjectService } from '../services/subjectService';
 import { noteService } from '../services/noteService';
 import { courseService } from '../services/courseService';
+import { quizService } from '../services/quizService';
 import { goalService } from '../services/goalService';
 import '../styles/dashboard.css';
 
@@ -30,15 +31,22 @@ const Dashboard = () => {
     const loadDashboardData = async () => {
         setLoading(true);
         try {
-            // Charger les sujets
-            const subjectsRes = await subjectService.getAll();
+            // TOUT EN PARALLÈLE
+            const [subjectsRes, notesRes, coursesRes, quizRes, goalsRes] = await Promise.all([
+                subjectService.getAll(),
+                noteService.getAll(1, 100),
+                courseService.getAll(1, 100),
+                quizService.getAll(1, 100),
+                goalService.getAll()
+            ]);
+
+            // SUJETS 
             if (subjectsRes.success) {
                 setStats(prev => ({ ...prev, sujets: subjectsRes.sujets.length }));
                 setRecentSubjects(subjectsRes.sujets.slice(0, 3));
             }
 
-            // Charger les notes
-            const notesRes = await noteService.getAll(1, 100);
+            // NOTES
             if (notesRes.success) {
                 const notes = notesRes.notes || [];
                 setStats(prev => ({ 
@@ -48,17 +56,27 @@ const Dashboard = () => {
                 setRecentNotes(notes.slice(0, 3));
             }
 
-            // Charger les cours
-            const coursesRes = await courseService.getAll(1, 100);
+            // COURS
             if (coursesRes.success) {
-                setStats(prev => ({ ...prev, cours: coursesRes.cours?.length || 0 }));
+                setStats(prev => ({ 
+                    ...prev, 
+                    cours: coursesRes.cours?.length || 0 
+                }));
             }
 
-            // Charger les statistiques des objectifs
-            const goalsRes = await goalService.getAll();
+            // QUIZ
+            if (quizRes.success) {
+                const quizs = quizRes.quiz || quizRes.data || [];
+                setStats(prev => ({ 
+                    ...prev, 
+                    quiz: quizs.length 
+                }));
+            }
+
+            // OBJECTIFS
             if (goalsRes.success) {
                 const goals = goalsRes.goals || [];
-                const termines = goals.filter(g => g.statut === 'TERMINE').length; // ← ICI
+                const termines = goals.filter(g => g.statut === 'TERMINE').length;
                 setStats(prev => ({ 
                     ...prev, 
                     objectifs: goals.length,

@@ -162,29 +162,24 @@ exports.searchSujets = async (req, res) => {
 exports.getJournal = async (req, res) => {
     try {
         const utilisateur_id = req.user.id;
-        
-        const [journal] = await db.query(
-            `SELECT id FROM sujets 
-             WHERE utilisateur_id = ? AND titre = '📔 Journal d''étude'`,
-            [utilisateur_id]
-        );
-        
-        if (journal.length === 0) {
+        // Appeler le service (pas directement la BDD)
+        const journal = await sujetService.getJournal(utilisateur_id); 
+        if (!journal) {
             return res.status(404).json({
                 success: false,
                 message: "Journal non trouvé"
             });
-        }
-        
+        } 
         res.json({
             success: true,
-            journalId: journal[0].id
+            journalId: journal.id
         });
+        
     } catch (error) {
-        console.error("Erreur getJournal:", error);
+        console.error("Erreur getJournal (controller):", error);
         res.status(500).json({
             success: false,
-            message: "Erreur serveur"
+            message: "Erreur serveur lors de la récupération du journal"
         });
     }
 };

@@ -33,17 +33,76 @@ const quizService = {
     // ============================================================
     // RÉCUPÉRER LES QUIZ D'UN SUJET (sans utilisateur_id)
     // ============================================================
-    getBySujet: async (sujet_id) => {
-        const [quiz] = await db.query(
-            `SELECT q.*, s.titre as sujet_titre,
-                    (SELECT COUNT(*) FROM questions WHERE quiz_id = q.id) as nombre_questions
-             FROM quiz q
-             INNER JOIN sujets s ON q.sujet_id = s.id
-             WHERE q.sujet_id = ?
-             ORDER BY q.date_creation DESC`,
-            [sujet_id]
+    getBySujet: async (sujet_id, page = 1, limit = 10) => {
+        try {
+            const response = await api.get(`/quiz/sujet/${sujet_id}`, {
+                params: { page, limit }
+            });
+
+            return response.data;
+        } catch (error) {
+            console.error('Erreur getBySujet:', error);
+            return {
+                success: false,
+                quiz: [],
+                total: 0,
+                message: error.message || "Erreur lors du chargement des quiz"
+            };
+        }
+    },
+
+    // ============================================================
+    // RECHERCHER DES QUIZ 
+    // ============================================================
+    search: async (utilisateur_id, mot_cle, page = 1, limit = 10) => {
+        if (!mot_cle?.trim()) {
+            const error = new Error("Le mot-clé de recherche est requis");
+            error.statusCode = 400;
+            throw error;
+        }
+
+        const pageNum = parseInt(page) || 1;
+        const limitNum = parseInt(limit) || 10;
+        const offset = (pageNum - 1) * limitNum;
+        const terme = `%${mot_cle.trim()}%`;
+
+        // Compter le total
+        const [[{ total }]] = await db.query(
+            `SELECT COUNT(*) AS total
+            FROM quiz q
+            INNER JOIN sujets s ON q.sujet_id = s.id
+            WHERE s.utilisateur_id = ?
+            AND (q.titre LIKE ? OR q.description LIKE ?)`,
+            [utilisateur_id, terme, terme]
         );
-        return quiz;
+
+        // Récupérer les quiz
+        const [quiz] = await db.query(
+            `SELECT
+                q.id,
+                q.sujet_id,
+                q.titre,
+                q.description,
+                q.date_creation,
+                s.titre AS sujet_titre,
+                COUNT(DISTINCT qst.id) AS nombre_questions
+            FROM quiz q
+            INNER JOIN sujets s ON q.sujet_id = s.id
+            LEFT JOIN questions qst ON qst.quiz_id = q.id
+            WHERE s.utilisateur_id = ?
+            AND (q.titre LIKE ? OR q.description LIKE ?)
+            GROUP BY q.id
+            ORDER BY q.date_creation DESC
+            LIMIT ? OFFSET ?`,
+            [utilisateur_id, terme, terme, limitNum, offset]
+        );
+
+        return {
+            quiz,
+            total,
+            page: pageNum,
+            totalPages: Math.ceil(total / limitNum)
+        };
     },
 
     // ============================================================
@@ -103,15 +162,12 @@ const quizService = {
     // AJOUTER UNE QUESTION
     // ============================================================
     addQuestion: async (quiz_id, type, contenu, points = 1) => {
-    console.log("🔍 addQuestion - quiz_id:", quiz_id, "type:", type, "contenu:", contenu);
     
-        // ✅ Vérifier que la table existe
+        // Vérifier que la table existe
         const [check] = await db.query(`SHOW TABLES LIKE 'questions'`);
-        console.log("🔍 Table questions existe:", check.length > 0);
         
-        // ✅ Vérifier la structure
+        // Vérifier la structure
         const [columns] = await db.query(`DESCRIBE questions`);
-        console.log("🔍 Colonnes de questions:", columns.map(c => c.Field));
         
         const [result] = await db.query(
             `INSERT INTO questions (quiz_id, type, contenu, points)
@@ -119,7 +175,6 @@ const quizService = {
             [quiz_id, type, contenu, points]
         );
         
-        console.log("✅ Question insérée, ID:", result.insertId);
         return result.insertId;
     },
 
@@ -176,9 +231,6 @@ const quizService = {
         let est_correcte = false;
         let option_choisie_id = null;
         let valeur_saisie = null;
-        
-        console.log("🔍 submitAnswer - question.type:", question[0].type);
-        console.log("🔍 submitAnswer - reponse reçue:", reponse);
         
         // QCM
         if (question[0].type === 'QCM') {
@@ -556,6 +608,7 @@ const quizService = {
         );
         return result.affectedRows > 0;
     }
+
 };
 
 module.exports = quizService;

@@ -38,19 +38,14 @@ export const subjectService = {
     },
 
     // Récupérer le sujet Journal de l'utilisateur
-    getJournal: async (utilisateur_id) => {
-        const [journal] = await db.query(
-            `SELECT id FROM sujets 
-            WHERE utilisateur_id = ? AND titre = 'Journal'`,
-            [utilisateur_id]
-        );
-        return journal[0] || null;
-    },
-
-    // Récupérer l'ID du Journal
     getJournal: async () => {
-        const response = await api.get('/journal');
-        return response.data;
+        try {
+            const response = await api.get('/journal');
+            return response.data;
+        } catch (error) {
+            console.error('Erreur getJournal:', error);
+            return { success: false, message: error.message };
+        }
     }
 };
 

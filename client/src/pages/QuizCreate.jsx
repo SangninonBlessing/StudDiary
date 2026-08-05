@@ -1,463 +1,451 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { useAuth } from '../contexts/AuthContext';
 import { quizService } from '../services/quizService';
 import { subjectService } from '../services/subjectService';
 import '../styles/global.css';
 
+// ============================================================
+// CONSTANTES ET HELPERS
+// ============================================================
+
+const TYPE_LABELS = {
+    QCM: 'QCM (Choix multiple)',
+    VraiFaux: 'Vrai / Faux',
+    Texte: 'Réponse libre'
+};
+
+const DEFAULT_OPTIONS = [
+    { id: null, contenu: '', est_correcte: false },
+    { id: null, contenu: '', est_correcte: false },
+    { id: null, contenu: '', est_correcte: false },
+    { id: null, contenu: '', est_correcte: false }
+];
+
+const DEFAULT_QUESTION = {
+    type: 'QCM',
+    contenu: '',
+    points: 1,
+    options: DEFAULT_OPTIONS.map(opt => ({ ...opt })),
+    correctOption: 0
+};
+
+// ============================================================
+// HELPERS DE FORMATAGE
+// ============================================================
+
+const formatQuestionsForEdit = (questionsData = []) => {
+    return questionsData.map(q => {
+        if (q.type === "QCM" || q.type === "VraiFaux") {
+            const options = (q.options || []).map(opt => ({
+                id: opt.id || null,
+                contenu: opt.contenu || '',
+                est_correcte: Boolean(opt.est_correcte)
+            }));
+
+            // Compléter les options pour QCM
+            while (options.length < 4 && q.type === "QCM") {
+                options.push({ id: null, contenu: '', est_correcte: false });
+            }
+
+            const correctIndex = options.findIndex(opt => opt.est_correcte === true);
+
+            return {
+                id: q.id || null,
+                type: q.type,
+                contenu: q.contenu,
+                points: q.points || 1,
+                options,
+                correctOption: correctIndex >= 0 ? correctIndex : 0
+            };
+        }
+
+        // Question texte
+        return {
+            id: q.id || null,
+            type: "Texte",
+            contenu: q.contenu,
+            points: q.points || 1,
+            options: [],
+            correctOption: null
+        };
+    });
+};
+
+const prepareQuestionsForSave = (questions) => {
+    return questions.map(question => {
+        let options = [];
+
+        if (question.type === "QCM") {
+            options = question.options
+                .filter(opt => opt.contenu.trim() !== "")
+                .map((opt, index) => ({
+                    contenu: opt.contenu,
+                    est_correcte: index === question.correctOption
+                }));
+        }
+
+        if (question.type === "VraiFaux") {
+            options = [
+                { contenu: "Vrai", est_correcte: question.correctOption === 0 },
+                { contenu: "Faux", est_correcte: question.correctOption === 1 }
+            ];
+        }
+
+        return {
+            id: question.id || null,
+            type: question.type,
+            contenu: question.contenu,
+            points: question.points || 1,
+            options
+        };
+    });
+};
+
+// ============================================================
+// COMPOSANT PRINCIPAL
+// ============================================================
+
 const QuizCreate = () => {
     const navigate = useNavigate();
     const [searchParams] = useSearchParams();
+
     const sujetId = searchParams.get('sujet_id');
     const quizId = searchParams.get('quiz_id');
     const duplicateId = searchParams.get('duplicate');
-    const { user } = useAuth();
-    
+
     const [subject, setSubject] = useState(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
     const [saving, setSaving] = useState(false);
-    const [isEditing, setIsEditing] = useState(false);
-    const [isDuplicating, setIsDuplicating] = useState(false);
-    
+
+    // Mode du formulaire
+    const mode = useMemo(() => {
+        if (quizId) return 'edit';
+        if (duplicateId) return 'duplicate';
+        return 'create';
+    }, [quizId, duplicateId]);
+
     // Données du quiz
     const [quizData, setQuizData] = useState({
         titre: '',
         description: ''
     });
-    
+
     // Liste des questions
     const [questions, setQuestions] = useState([]);
-    const [currentQuestion, setCurrentQuestion] = useState({
-        type: 'QCM',
-        contenu: '',
-        points: 1,
-        options: [
-            { id: null, contenu: '', est_correcte: false },
-            { id: null, contenu: '', est_correcte: false },
-            { id: null, contenu: '', est_correcte: false },
-            { id: null, contenu: '', est_correcte: false }
-        ],
-        correctOption: 0
+
+    // Formulaire de question (état unifié)
+    const [questionForm, setQuestionForm] = useState({
+        isOpen: false,
+        editingIndex: null,
+        data: { ...DEFAULT_QUESTION }
     });
-    const [editingIndex, setEditingIndex] = useState(null);
-    const [showQuestionForm, setShowQuestionForm] = useState(false);
 
-    // Charger le sujet
-    useEffect(() => {
-        if (sujetId) {
-            loadSubject();
-        }
+    // ============================================================
+    // CHARGEMENT
+    // ============================================================
 
-        if (quizId) {
-            loadQuizForEdit();
-        } else if (duplicateId) {
-            loadQuizForDuplicate();
-        } else {
-            setLoading(false);
-        }
-    }, [sujetId, quizId, duplicateId]);
-
-    const loadSubject = async () => {
-        setLoading(true);
+    const loadSubject = useCallback(async () => {
         try {
             const response = await subjectService.getById(sujetId);
             if (response.success) {
                 setSubject(response.sujet);
             }
         } catch (err) {
+            console.error('Erreur chargement sujet:', err);
             setError('Erreur lors du chargement du sujet');
-            console.error(err);
-        } finally {
-            setLoading(false);
         }
-    };
+    }, [sujetId]);
 
-    // Formater les questions pour l'édition
-    const formatQuestionsForEdit = (questionsData) => {
-        return (questionsData || []).map(q => {
-            // QCM et Vrai/Faux uniquement
-            if (q.type === "QCM" || q.type === "VraiFaux") {
-                const options = (q.options || []).map(opt => ({
-                    id: opt.id || null,
-                    contenu: opt.contenu || '',
-                    est_correcte: Number(opt.est_correcte) === 1
-                }));
-                while (options.length < 4 && q.type === "QCM") {
-                    options.push({
-                        id:null,
-                        contenu:'',
-                        est_correcte:false
-                    });
+    const loadQuiz = useCallback(async (id, isDuplicate = false) => {
+        try {
+            const response = await quizService.getById(id);
+            if (!response.success) {
+                setError('Quiz non trouvé');
+                return;
+            }
+
+            const quiz = response.quiz;
+            setQuizData({
+                titre: isDuplicate ? `${quiz.titre} (copie)` : quiz.titre,
+                description: quiz.description || ''
+            });
+            setQuestions(formatQuestionsForEdit(quiz.questions || []));
+
+            // Si c'est une édition, on précharge le sujet_id
+            if (!isDuplicate && quiz.sujet_id) {
+                // On garde le sujetId pour la redirection
+                // Le sujet est déjà chargé via le paramètre d'URL
+            }
+
+        } catch (err) {
+            console.error('Erreur chargement quiz:', err);
+            setError('Erreur lors du chargement du quiz');
+        }
+    }, []);
+
+    useEffect(() => {
+        const init = async () => {
+            setLoading(true);
+            setError('');
+
+            try {
+                if (sujetId) {
+                    await loadSubject();
                 }
-                const correctIndex = options.findIndex(
-                    opt => opt.est_correcte === true
-                );
-                return {
-                    id:q.id || null,
-                    type:q.type,
-                    contenu:q.contenu,
-                    points:q.points || 1,
-                    options,
-                    correctOption:
-                        correctIndex >=0 ? correctIndex : 0
-                };
+
+                if (quizId) {
+                    await loadQuiz(quizId, false);
+                } else if (duplicateId) {
+                    await loadQuiz(duplicateId, true);
+                }
+            } catch (err) {
+                console.error('Erreur initialisation:', err);
+            } finally {
+                setLoading(false);
             }
+        };
 
-            // Question texte
-            return {
-                id:q.id || null,
-                type:"Texte",
-                contenu:q.contenu,
-                points:q.points || 1,
-                options:[],
-                correctOption:null
-            };
+        init();
+    }, [sujetId, quizId, duplicateId, loadSubject, loadQuiz]);
 
-        });
-    };
+    // ============================================================
+    // GESTIONNAIRES D'ÉVÉNEMENTS
+    // ============================================================
 
-    // Charger un quiz pour édition
-    const loadQuizForEdit = async () => {
-        setLoading(true);
-        try {
-            const response = await quizService.getById(quizId);
-            if (response.success) {
-                const quiz = response.quiz;
-                setQuizData({
-                    titre: quiz.titre,
-                    description: quiz.description || ''
-                });
-                setQuestions(formatQuestionsForEdit(quiz.questions || []));
-                setIsEditing(true);
-            } else {
-                setError('Quiz non trouvé');
-            }
-        } catch (err) {
-            setError('Erreur lors du chargement du quiz');
-            console.error(err);
-        } finally {
-            setLoading(false);
-        }
-    };
-
-    // Charger un quiz pour duplication
-    const loadQuizForDuplicate = async () => {
-        setLoading(true);
-        try {
-            const response = await quizService.getById(duplicateId);
-            if (response.success) {
-                const quiz = response.quiz;
-                setQuizData({
-                    titre: `${quiz.titre} (copie)`,
-                    description: quiz.description || ''
-                });
-                setQuestions(formatQuestionsForEdit(quiz.questions || []));
-                setIsDuplicating(true);
-            } else {
-                setError('Quiz non trouvé');
-            }
-        } catch (err) {
-            setError('Erreur lors du chargement du quiz');
-            console.error(err);
-        } finally {
-            setLoading(false);
-        }
-    };
-
-    // Gestion des champs du quiz
-    const handleQuizChange = (e) => {
+    const handleQuizChange = useCallback((e) => {
         const { name, value } = e.target;
-        setQuizData({ ...quizData, [name]: value });
-    };
+        setQuizData(prev => ({ ...prev, [name]: value }));
+    }, []);
 
-    // Gestion des champs de la question courante
-    const handleQuestionChange = (e) => {
+    const handleQuestionChange = useCallback((e) => {
         const { name, value } = e.target;
 
         if (name === "type") {
-
-            setCurrentQuestion({
-                ...currentQuestion,
-                type: value,
-                options: value === "QCM" ? [
-                    { id: null, contenu: '', est_correcte: false },
-                    { id: null, contenu: '', est_correcte: false },
-                    { id: null, contenu: '', est_correcte: false },
-                    { id: null, contenu: '', est_correcte: false }
-                ] : [],
-                correctOption: 0
-            });
-
+            setQuestionForm(prev => ({
+                ...prev,
+                data: {
+                    ...prev.data,
+                    type: value,
+                    options: value === "QCM" ? DEFAULT_OPTIONS.map(opt => ({ ...opt })) : [],
+                    correctOption: 0
+                }
+            }));
         } else {
-            setCurrentQuestion({
-                ...currentQuestion,
-                [name]: value
-            });
+            setQuestionForm(prev => ({
+                ...prev,
+                data: { ...prev.data, [name]: value }
+            }));
         }
-    };
+    }, []);
 
-    // Gestion des options
-    const handleOptionChange = (index, value) => {
-        const newOptions = [...currentQuestion.options];
-        newOptions[index] = { ...newOptions[index], contenu: value };
-        setCurrentQuestion({ ...currentQuestion, options: newOptions });
-    };
+    const handleOptionChange = useCallback((index, value) => {
+        setQuestionForm(prev => {
+            const newOptions = [...prev.data.options];
+            newOptions[index] = { ...newOptions[index], contenu: value };
+            return {
+                ...prev,
+                data: { ...prev.data, options: newOptions }
+            };
+        });
+    }, []);
 
-    // Ajouter une question à la liste
-    const addQuestion = () => {
-        if (!currentQuestion.contenu.trim()) {
+    // ============================================================
+    // GESTION DU FORMULAIRE DE QUESTION
+    // ============================================================
+
+    const openQuestionForm = useCallback((index = null) => {
+        setQuestionForm({
+            isOpen: true,
+            editingIndex: index,
+            data: index !== null ? { ...questions[index] } : { ...DEFAULT_QUESTION }
+        });
+        setError('');
+    }, [questions]);
+
+    const closeQuestionForm = useCallback(() => {
+        setQuestionForm({
+            isOpen: false,
+            editingIndex: null,
+            data: { ...DEFAULT_QUESTION }
+        });
+        setError('');
+    }, []);
+
+    // ============================================================
+    // CRUD QUESTIONS
+    // ============================================================
+
+    const addQuestion = useCallback(() => {
+        const { data } = questionForm;
+        
+        // Validation
+        if (!data.contenu.trim()) {
             setError('Le contenu de la question est requis');
             return;
         }
 
-        if (currentQuestion.type === 'QCM') {
-            const hasEmptyOption = currentQuestion.options.some(opt => !opt.contenu.trim());
+        if (data.type === 'QCM') {
+            const hasEmptyOption = data.options.some(opt => !opt.contenu.trim());
             if (hasEmptyOption) {
                 setError('Toutes les options doivent être remplies');
                 return;
             }
         }
 
-        const newQuestion = {
-            ...currentQuestion,
-            id: currentQuestion.id || null
+        // Ajout ou modification
+        const newQuestion = { 
+            ...data, 
+            id: data.id || null,
+            // S'assurer que les options sont bien formatées
+            options: data.options.map(opt => ({ ...opt }))
         };
-        if (editingIndex !== null) {
-            const updatedQuestions = [...questions];
-            updatedQuestions[editingIndex] = newQuestion;
-            setQuestions(updatedQuestions);
-            setEditingIndex(null);
+        
+        if (questionForm.editingIndex !== null) {
+            const updated = [...questions];
+            updated[questionForm.editingIndex] = newQuestion;
+            setQuestions(updated);
         } else {
             setQuestions([...questions, newQuestion]);
         }
-        
-        // Réinitialiser le formulaire
-        setCurrentQuestion({
-            type: 'QCM',
-            contenu: '',
-            points: 1,
-            options: [
-                { id: null, contenu: '', est_correcte: false },
-                { id: null, contenu: '', est_correcte: false },
-                { id: null, contenu: '', est_correcte: false },
-                { id: null, contenu: '', est_correcte: false }
-            ],
-            correctOption: 0
-        });
-        setShowQuestionForm(false);
-        setError('');
-    };
 
-    // Modifier une question existante
-    const editQuestion = (index) => {
-        setCurrentQuestion({
-            ...questions[index]
-        });
-        setEditingIndex(index);
-        setShowQuestionForm(true);
-    };
+        closeQuestionForm();
+    }, [questionForm, questions, closeQuestionForm]);
 
-    // Supprimer une question
-    const removeQuestion = (index) => {
-        const updated = [...questions];
-        updated.splice(index, 1);
-        setQuestions(updated);
-    };
+    const removeQuestion = useCallback((index) => {
+        if (!window.confirm('Supprimer cette question ?')) {
+            return;
+        }
+        setQuestions(prev => prev.filter((_, i) => i !== index));
+    }, []);
 
+    // ============================================================
+    // SAUVEGARDE
+    // ============================================================
 
-    const prepareQuestionsForSave = () => {
-        return questions.map(question => {
-            let options = [];
-            if(question.type === "QCM") {
-                options = question.options
-                    .filter(option => option.contenu.trim() !== "")
-                    .map((option,index)=>({
-                        contenu: option.contenu,
-                        est_correcte: index === question.correctOption
-                    }));
-            }
-
-            if(question.type === "VraiFaux") {
-                options = [
-                    {
-                        contenu:"Vrai",
-                        est_correcte:
-                            question.correctOption === 0
-                    },
-                    {
-                        contenu:"Faux",
-                        est_correcte:
-                            question.correctOption === 1
-                    }
-                ];
-            }
-
-            return {
-                id: question.id || null,
-                type: question.type,
-                contenu: question.contenu,
-                points: question.points || 1,
-                options
-            };
-        });
-    };
-
-    // ==========================================================
-    // Créer / Modifier / Dupliquer un quiz
-    // ==========================================================
-    const handleSubmit = async (e) => {
+    const handleSubmit = useCallback(async (e) => {
         e.preventDefault();
 
+        // Validation
         if (!quizData.titre.trim()) {
-            setError("Le titre du quiz est requis");
+            setError('Le titre du quiz est requis');
             return;
         }
 
         if (questions.length === 0) {
-            setError("Ajoutez au moins une question");
+            setError('Ajoutez au moins une question');
             return;
         }
 
         setSaving(true);
-        setError("");
+        setError('');
 
         try {
+            const formattedQuestions = prepareQuestionsForSave(questions);
 
-            const formattedQuestions = prepareQuestionsForSave();
+            let currentQuizId;
 
-            // ==================================================
-            // MODIFICATION
-            // ==================================================
-            if (isEditing) {
-
+            if (mode === 'edit') {
+                // Mise à jour du quiz
                 const quizResponse = await quizService.update(quizId, {
                     titre: quizData.titre,
                     description: quizData.description || null
                 });
 
                 if (!quizResponse.success) {
-                    setError(quizResponse.message);
-                    return;
+                    throw new Error(quizResponse.message);
                 }
 
-                const questionsResponse =
-                    await quizService.updateQuestions(
-                        parseInt(quizId),
-                        formattedQuestions
-                    );
+                // Mise à jour des questions
+                const questionsResponse = await quizService.updateQuestions(
+                    parseInt(quizId),
+                    formattedQuestions
+                );
 
                 if (!questionsResponse.success) {
-                    setError(
-                        questionsResponse.message ||
-                        "Erreur lors de la mise à jour des questions"
-                    );
-                    return;
+                    throw new Error(questionsResponse.message || 'Erreur lors de la mise à jour des questions');
                 }
 
-                navigate(`/subjects/${sujetId}/quiz`);
-                return;
-            }
+                currentQuizId = parseInt(quizId);
 
-            // ==================================================
-            // CREATION OU DUPLICATION
-            // ==================================================
+            } else {
+                // Création ou duplication
+                const quizResponse = await quizService.create({
+                    sujet_id: parseInt(sujetId),
+                    titre: quizData.titre,
+                    description: quizData.description || null
+                });
 
-            const quizResponse = await quizService.create({
-                sujet_id: parseInt(sujetId),
-                titre: quizData.titre,
-                description: quizData.description || null
-            });
+                if (!quizResponse.success) {
+                    throw new Error(quizResponse.message);
+                }
 
-            if (!quizResponse.success) {
-                setError(quizResponse.message);
-                return;
-            }
+                currentQuizId = quizResponse.data.id;
 
-            const currentQuizId = quizResponse.data.id;
-
-            for (const question of formattedQuestions) {
-
-                const qResponse = await quizService.addQuestion(
-                    currentQuizId,
-                    {
+                // Ajout des questions
+                for (const question of formattedQuestions) {
+                    const qResponse = await quizService.addQuestion(currentQuizId, {
                         type: question.type,
                         contenu: question.contenu,
                         points: question.points
-                    }
-                );
+                    });
 
-                if (!qResponse.success) {
-                    console.error("Erreur création question");
-                    continue;
-                }
-
-                const questionId = qResponse.data.id;
-
-                // Pas d'options pour une question texte
-                if (
-                    question.type !== "QCM" &&
-                    question.type !== "VraiFaux"
-                ) {
-                    continue;
-                }
-
-                for (const option of question.options || []) {
-
-                    if (!option.contenu.trim()) {
+                    if (!qResponse.success) {
+                        console.error('Erreur création question:', qResponse.message);
                         continue;
                     }
 
-                    await quizService.addOption(
-                        questionId,
-                        {
-                            contenu: option.contenu,
-                            est_correcte: option.est_correcte
+                    const questionId = qResponse.data.id;
+
+                    // Ajout des options
+                    if (question.type === 'QCM' || question.type === 'VraiFaux') {
+                        for (const option of question.options || []) {
+                            if (!option.contenu.trim()) continue;
+                            
+                            await quizService.addOption(questionId, {
+                                contenu: option.contenu,
+                                est_correcte: option.est_correcte
+                            });
                         }
-                    );
+                    }
                 }
             }
 
             navigate(`/subjects/${sujetId}/quiz`);
 
         } catch (err) {
-
-            console.error("Erreur sauvegarde quiz :", err);
-
-            setError(
-                err.response?.data?.message ||
-                "Erreur lors de la sauvegarde du quiz"
-            );
-
+            console.error('Erreur sauvegarde quiz:', err);
+            setError(err.message || 'Erreur lors de la sauvegarde du quiz');
         } finally {
-
             setSaving(false);
-
         }
-    };
+    }, [quizData, questions, mode, quizId, sujetId, navigate]);
 
-    const getTypeLabel = (type) => {
-        const labels = {
-            'QCM': 'QCM (Choix multiple)',
-            'VraiFaux': 'Vrai / Faux',
-            'Texte': 'Réponse libre'
+    // ============================================================
+    // RENDU
+    // ============================================================
+
+    const pageTitle = useMemo(() => {
+        const titles = {
+            edit: '✏️ Modifier le quiz',
+            duplicate: '📋 Dupliquer le quiz',
+            create: '🧠 Créer un quiz'
         };
-        return labels[type] || type;
-    };
+        return titles[mode];
+    }, [mode]);
 
     if (loading) {
         return <div className="loading">Chargement...</div>;
     }
 
-    const pageTitle = isEditing ? '✏️ Modifier le quiz' : 
-                      isDuplicating ? '📋 Dupliquer le quiz' : 
-                      '🧠 Créer un quiz';
-
     return (
         <div className="page-container">
             <div className="page-header">
                 <h1>{pageTitle}</h1>
-                <button className="btn-secondary" onClick={() => navigate(`/subjects/${sujetId}/quiz`)}>
+                <button 
+                    className="btn-secondary" 
+                    onClick={() => navigate(`/subjects/${sujetId}/quiz`)}
+                >
                     ← Retour
                 </button>
             </div>
@@ -465,12 +453,13 @@ const QuizCreate = () => {
             {error && <div className="alert error">{error}</div>}
 
             <form onSubmit={handleSubmit} className="quiz-create-form">
-                {/* Infos du quiz */}
+                {/* Informations du quiz */}
                 <div className="form-section">
                     <h2>Informations du quiz</h2>
                     <div className="form-group">
-                        <label>Titre *</label>
+                        <label htmlFor="quiz-titre">Titre *</label>
                         <input
+                            id="quiz-titre"
                             type="text"
                             name="titre"
                             value={quizData.titre}
@@ -480,8 +469,9 @@ const QuizCreate = () => {
                         />
                     </div>
                     <div className="form-group">
-                        <label>Description</label>
+                        <label htmlFor="quiz-description">Description</label>
                         <textarea
+                            id="quiz-description"
                             name="description"
                             value={quizData.description}
                             onChange={handleQuizChange}
@@ -504,22 +494,7 @@ const QuizCreate = () => {
                         <button
                             type="button"
                             className="btn-primary"
-                            onClick={() => {
-                                setEditingIndex(null);
-                                setCurrentQuestion({
-                                    type: 'QCM',
-                                    contenu: '',
-                                    points: 1,
-                                    options: [
-                                        { id: null, contenu: '', est_correcte: false },
-                                        { id: null, contenu: '', est_correcte: false },
-                                        { id: null, contenu: '', est_correcte: false },
-                                        { id: null, contenu: '', est_correcte: false }
-                                    ],
-                                    correctOption: 0
-                                });
-                                setShowQuestionForm(true);
-                            }}
+                            onClick={() => openQuestionForm(null)}
                         >
                             + Ajouter une question
                         </button>
@@ -530,15 +505,17 @@ const QuizCreate = () => {
                     ) : (
                         <div className="questions-list">
                             {questions.map((q, index) => (
-                                <div key={index} className="question-item">
+                                <div key={q.id || index} className="question-item">
                                     <div className="question-info">
                                         <span className="question-number">Q{index + 1}</span>
-                                        <span className="question-type">{getTypeLabel(q.type)}</span>
+                                        <span className="question-type">{TYPE_LABELS[q.type]}</span>
                                         <span className="question-content">{q.contenu}</span>
-                                        <span className="question-points">{q.points} pt{q.points > 1 ? 's' : ''}</span>
+                                        <span className="question-points">
+                                            {q.points} pt{q.points > 1 ? 's' : ''}
+                                        </span>
                                         {q.type === 'QCM' && (
                                             <span className="question-options-preview">
-                                                Options: {q.options.map(o => o.contenu).filter(o => o).join(', ')}
+                                                Options: {q.options.map(o => o.contenu).filter(Boolean).join(', ')}
                                             </span>
                                         )}
                                     </div>
@@ -546,7 +523,8 @@ const QuizCreate = () => {
                                         <button
                                             type="button"
                                             className="btn-edit"
-                                            onClick={() => editQuestion(index)}
+                                            onClick={() => openQuestionForm(index)}
+                                            aria-label="Modifier la question"
                                         >
                                             ✏️
                                         </button>
@@ -554,6 +532,7 @@ const QuizCreate = () => {
                                             type="button"
                                             className="btn-delete"
                                             onClick={() => removeQuestion(index)}
+                                            aria-label="Supprimer la question"
                                         >
                                             🗑️
                                         </button>
@@ -565,15 +544,18 @@ const QuizCreate = () => {
                 </div>
 
                 {/* Formulaire d'ajout de question */}
-                {showQuestionForm && (
+                {questionForm.isOpen && (
                     <div className="form-section question-form">
-                        <h3>{editingIndex !== null ? 'Modifier la question' : 'Nouvelle question'}</h3>
+                        <h3>
+                            {questionForm.editingIndex !== null ? 'Modifier la question' : 'Nouvelle question'}
+                        </h3>
                         
                         <div className="form-group">
-                            <label>Type de question</label>
+                            <label htmlFor="question-type">Type de question</label>
                             <select
+                                id="question-type"
                                 name="type"
-                                value={currentQuestion.type}
+                                value={questionForm.data.type}
                                 onChange={handleQuestionChange}
                             >
                                 <option value="QCM">QCM (Choix multiple)</option>
@@ -583,22 +565,24 @@ const QuizCreate = () => {
                         </div>
 
                         <div className="form-group">
-                            <label>Contenu de la question *</label>
+                            <label htmlFor="question-contenu">Contenu de la question *</label>
                             <input
+                                id="question-contenu"
                                 type="text"
                                 name="contenu"
-                                value={currentQuestion.contenu}
+                                value={questionForm.data.contenu}
                                 onChange={handleQuestionChange}
                                 placeholder="Écrivez votre question"
                             />
                         </div>
 
                         <div className="form-group">
-                            <label>Points</label>
+                            <label htmlFor="question-points">Points</label>
                             <input
+                                id="question-points"
                                 type="number"
                                 name="points"
-                                value={currentQuestion.points}
+                                value={questionForm.data.points}
                                 onChange={handleQuestionChange}
                                 min="1"
                                 max="10"
@@ -606,10 +590,10 @@ const QuizCreate = () => {
                         </div>
 
                         {/* Options QCM */}
-                        {currentQuestion.type === 'QCM' && (
+                        {questionForm.data.type === 'QCM' && (
                             <div className="options-group">
                                 <label>Options</label>
-                                {currentQuestion.options.map((opt, idx) => (
+                                {questionForm.data.options.map((opt, idx) => (
                                     <div key={idx} className="option-row">
                                         <input
                                             type="text"
@@ -621,8 +605,11 @@ const QuizCreate = () => {
                                             <input
                                                 type="radio"
                                                 name="correctOption"
-                                                checked={currentQuestion.correctOption === idx}
-                                                onChange={() => setCurrentQuestion({ ...currentQuestion, correctOption: idx })}
+                                                checked={questionForm.data.correctOption === idx}
+                                                onChange={() => setQuestionForm(prev => ({
+                                                    ...prev,
+                                                    data: { ...prev.data, correctOption: idx }
+                                                }))}
                                             />
                                             Bonne réponse
                                         </label>
@@ -632,7 +619,7 @@ const QuizCreate = () => {
                         )}
 
                         {/* Vrai/Faux */}
-                        {currentQuestion.type === 'VraiFaux' && (
+                        {questionForm.data.type === 'VraiFaux' && (
                             <div className="options-group">
                                 <label>Bonne réponse</label>
                                 <div className="vf-options">
@@ -640,17 +627,23 @@ const QuizCreate = () => {
                                         <input
                                             type="radio"
                                             name="vfAnswer"
-                                            checked={currentQuestion.correctOption === 0}
-                                            onChange={() => setCurrentQuestion({ ...currentQuestion, correctOption: 0 })}
+                                            checked={questionForm.data.correctOption === 0}
+                                            onChange={() => setQuestionForm(prev => ({
+                                                ...prev,
+                                                data: { ...prev.data, correctOption: 0 }
+                                            }))}
                                         />
                                         Vrai
                                     </label>
-                                    <label className="option-label">
+                                    <label>
                                         <input
                                             type="radio"
                                             name="vfAnswer"
-                                            checked={currentQuestion.correctOption === 1}
-                                            onChange={() => setCurrentQuestion({ ...currentQuestion, correctOption: 1 })}
+                                            checked={questionForm.data.correctOption === 1}
+                                            onChange={() => setQuestionForm(prev => ({
+                                                ...prev,
+                                                data: { ...prev.data, correctOption: 1 }
+                                            }))}
                                         />
                                         Faux
                                     </label>
@@ -662,11 +655,7 @@ const QuizCreate = () => {
                             <button
                                 type="button"
                                 className="btn-secondary"
-                                onClick={() => {
-                                    setShowQuestionForm(false);
-                                    setEditingIndex(null);
-                                    setError('');
-                                }}
+                                onClick={closeQuestionForm}
                             >
                                 Annuler
                             </button>
@@ -675,7 +664,7 @@ const QuizCreate = () => {
                                 className="btn-primary"
                                 onClick={addQuestion}
                             >
-                                {editingIndex !== null ? 'Modifier' : 'Ajouter'}
+                                {questionForm.editingIndex !== null ? 'Modifier' : 'Ajouter'}
                             </button>
                         </div>
                     </div>
@@ -694,7 +683,10 @@ const QuizCreate = () => {
                         className="btn-primary"
                         disabled={saving || questions.length === 0}
                     >
-                        {saving ? 'Sauvegarde...' : isEditing ? 'Modifier le quiz' : isDuplicating ? 'Dupliquer le quiz' : 'Créer le quiz'}
+                        {saving ? 'Sauvegarde...' : 
+                         mode === 'edit' ? 'Modifier le quiz' :
+                         mode === 'duplicate' ? 'Dupliquer le quiz' :
+                         'Créer le quiz'}
                     </button>
                 </div>
             </form>

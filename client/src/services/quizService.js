@@ -8,9 +8,38 @@ export const quizService = {
     },
 
     // Récupérer les quiz d'un sujet
-    getBySujet: async (sujetId) => {
-        const response = await api.get(`/quiz/sujet/${sujetId}`);
-        return response.data;
+     getBySujet: async (sujetId, page = 1, limit = 10) => {
+        try {
+            const response = await api.get(`/quiz/sujet/${sujetId}`, {
+                params: { page, limit }
+            });
+            return response.data;
+        } catch (error) {
+            console.error('Erreur getBySujet:', error);
+            return {
+                success: false,
+                quiz: [],
+                total: 0,
+                message: error.message
+            };
+        }
+    },
+
+    search: async (mot_cle, page = 1, limit = 10) => {
+        try {
+            const response = await api.get('/quiz/search', {
+                params: { mot_cle, page, limit }
+            });
+            return response.data;
+        } catch (error) {
+            console.error('Erreur searchQuiz:', error);
+            return {
+                success: false,
+                quiz: [],
+                total: 0,
+                message: error.message
+            };
+        }
     },
 
     // Récupérer un quiz avec ses questions
@@ -101,5 +130,7 @@ export const quizService = {
     getSession: async (quizId, sessionId) => {
         const response = await api.get(`/quiz/${quizId}/session/${sessionId}`);
         return response.data;
-    }
+    },
+
+    
 };

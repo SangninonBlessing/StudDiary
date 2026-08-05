@@ -169,15 +169,13 @@ const sujetService = {
 
     // Récupérer le sujet Journal d'étude de l'utilisateur
     getJournal: async (utilisateur_id) => {
-        console.log("🔍 Recherche du journal pour l'utilisateur:", utilisateur_id);
+        console.log("🔍 Service - Recherche journal pour:", utilisateur_id);
         
         const [journal] = await db.query(
             `SELECT id FROM sujets 
-            WHERE utilisateur_id = ? AND titre = '📔 Journal d''étude'`,
+             WHERE utilisateur_id = ? AND titre = 'Journal d''étude'`,
             [utilisateur_id]
-        );
-        
-        console.log("🔍 Résultat:", journal);
+        );        
         return journal[0] || null;
     }
 };
